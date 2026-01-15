@@ -63,6 +63,16 @@ class QueryCountMiddleware(MiddlewareMixin):
             self.stats["response"][alias] = {'writes': 0, 'reads': 0, 'total': 0}
         self.queries = Counter()
 
+    # provides added defense against escaping issues in regex
+    # refs https://github.com/bradmontgomery/django-querycount/issues/32
+    @staticmethod
+    def _make_replacement(criteria):
+        def replacer(match):
+            if match.group(3):
+                return match.group(1) + criteria + match.group(3)
+            return match.group(1) + criteria
+        return replacer
+
     def _count_queries(self, which):
         for c in connections.all():
             for q in c.queries:
@@ -81,9 +91,11 @@ class QueryCountMiddleware(MiddlewareMixin):
                     if where_clause_match:
                         criteria_clause = self.ID_REGEX.sub(
                             r'\1#number#\2', where_clause_match.group(2))
-                        repl = 'r\1{}\3' if where_clause_match.group(3) else r'\1{}'
+
                         sql = self.WHERE_CLAUSE_REGEX.sub(
-                            repl.format(criteria_clause), sql)
+                            self._make_replacement(criteria_clause),
+                            sql
+                        )
 
                     self.queries[sql] += 1
 
